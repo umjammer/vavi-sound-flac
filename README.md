@@ -6,7 +6,7 @@
 
 # vavi-sound-flac
 
-<img src="https://github.com/umjammer/vavi-image-avif/assets/493908/b3c1389e-e50e-402b-921c-1264f8adb117" width="200" alt="FLAC logo"/><sub><a href="https://wiki.xiph.org/XiphWiki:Copyrights">CC BY 3.0 and revised BSD</a></sub>
+<img src="src/test/resources/duke_flac.png" width="160" alt="logo"/>
 
 Pure Java FLAC decoder (Java Sound SPI) powered by [JustFlac](https://jitpack.io/#drogatkin/JustFLAC)
 
@@ -21,10 +21,19 @@ Pure Java FLAC decoder (Java Sound SPI) powered by [JustFlac](https://jitpack.io
 ## Usage
 
 ```java
-    AudioInputStream ais = AudioSystem.getAudioInputStream(Paths.get(flac).toFile());
-    Clip clip = AudioSystem.getClip();
-    clip.open(AudioSystem.getAudioInputStream(new AudioFormat(44100, 16, 2, true, false), ais));
-    clip.loop(Clip.LOOP_CONTINUOUSLY);
+var flacAis = AudioSystem.getAudioInputStream(new BufferedInputStream(Files.newInputStream(flac)));
+var inFormat = sourceAis.getFormat();
+var outFormat = new AudioFormat(44100, 16, 2, true, false);
+var pcmAis = AudioSystem.getAudioInputStream(outFormat, flacAis);
+var line = (SourceDataLine) AudioSystem.getLine(new DataLine.Info(SourceDataLine.class, pcmAis.getFormat()));
+line.open(pcmAis.getFormat());
+line.start();
+var buffer = new byte[line.getBufferSize()];
+int bytesRead;
+while ((bytesRead = pcmAis.read(buffer)) != -1) {
+  line.write(buffer, 0, bytesRead);
+}
+line.drain();
 ```
 
 ## TODO
@@ -63,3 +72,7 @@ Where to find the FLAC standard?
 --------------------------------
 
 Follow the [link](https://www.xiph.org/flac/format.html).
+
+---
+
+<sub>image designed by @umjammer, drawn by nano banana</sub>
