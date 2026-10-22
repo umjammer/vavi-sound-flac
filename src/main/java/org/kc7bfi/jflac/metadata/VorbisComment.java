@@ -82,7 +82,7 @@ public class VorbisComment extends Metadata {
         List<String> sbuff = new ArrayList<>();
         for (VorbisString vorbisString : comments) {
             String comment = vorbisString.toString();
-            int eqpos = comment.indexOf(0x3D); //Find the equals
+            int eqpos = comment.indexOf(0x3D); // Find the equals
             if (eqpos != -1)
                 if (comment.substring(0, eqpos).equalsIgnoreCase(key))
                     sbuff.add(comment.substring(eqpos + 1));
