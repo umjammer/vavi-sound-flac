@@ -79,6 +79,37 @@ public class FlacFormatConversionProvider extends FormatConversionProvider {
                 || (channels == 1) || (channels == 2);
     }
 
+    private boolean isDecodeSupported(AudioFormat sourceFormat, boolean notSpecifiedOK) {
+        return isBitSizeOK(sourceFormat, notSpecifiedOK)
+                && isChannelsOK(sourceFormat, notSpecifiedOK)
+                && sourceFormat.getEncoding().equals(FlacEncoding.FLAC);
+    }
+
+    private AudioFormat getCanonicalPcmFormat(AudioFormat sourceFormat) {
+        int channels = sourceFormat.getChannels();
+        int sampleSize = sourceFormat.getSampleSizeInBits();
+        int frameSize = channels == AudioSystem.NOT_SPECIFIED
+                || sampleSize == AudioSystem.NOT_SPECIFIED
+                ? AudioSystem.NOT_SPECIFIED
+                : channels * ((sampleSize + 7) / 8);
+        return new AudioFormat(AudioFormat.Encoding.PCM_SIGNED,
+                sourceFormat.getSampleRate(), sampleSize, channels, frameSize,
+                sourceFormat.getSampleRate(), false);
+    }
+
+    private boolean isCanonicalPcmTarget(AudioFormat targetFormat, AudioFormat sourceFormat) {
+        if (!isDecodeSupported(sourceFormat, false)) return false;
+
+        AudioFormat canonical = getCanonicalPcmFormat(sourceFormat);
+        return targetFormat.getEncoding().equals(canonical.getEncoding())
+                && targetFormat.getSampleRate() == canonical.getSampleRate()
+                && targetFormat.getSampleSizeInBits() == canonical.getSampleSizeInBits()
+                && targetFormat.getChannels() == canonical.getChannels()
+                && targetFormat.getFrameSize() == canonical.getFrameSize()
+                && targetFormat.getFrameRate() == canonical.getFrameRate()
+                && !targetFormat.isBigEndian();
+    }
+
     @Override
     public AudioFormat.Encoding[] getTargetEncodings(AudioFormat sourceFormat) {
         boolean bitSizeOK = isBitSizeOK(sourceFormat, true);
@@ -92,7 +123,7 @@ public class FlacFormatConversionProvider extends FormatConversionProvider {
             // encoder
 logger.finer("FLAC converter: can encode to PCM: " + sourceFormat);
             return new AudioFormat.Encoding[] { FlacEncoding.FLAC };
-        } else if (bitSizeOK && channelsOK && sourceFormat.getEncoding().equals(FlacEncoding.FLAC)) {
+        } else if (isDecodeSupported(sourceFormat, true)) {
             // decoder
 logger.finer("FLAC converter: can decode to FLAC: " + sourceFormat);
             return new AudioFormat.Encoding[] { AudioFormat.Encoding.PCM_SIGNED };
@@ -137,18 +168,13 @@ logger.finer("FLAC converter: can encode: " + sourceFormat + " to " + targetEnco
                             AudioSystem.NOT_SPECIFIED,    // frame rate
                             false)
             }; // little endian
-        } else if (bitSizeOK && channelsOK
-                && sourceFormat.getEncoding().equals(FlacEncoding.FLAC)
+        } else if (isDecodeSupported(sourceFormat, notSpecifiedOK)
                 && targetEncoding.equals(AudioFormat.Encoding.PCM_SIGNED)) {
             // decode to PCM
 logger.finer("FLAC converter: can decode: " + sourceFormat + " to " + targetEncoding);
             return new AudioFormat[] {
-                    new AudioFormat(sourceFormat.getSampleRate(), //
-                            sourceFormat.getSampleSizeInBits(),   // sample size in bits
-                            sourceFormat.getChannels(),           //
-                            true,                                 // signed
-                            false)
-            }; // little endian (for PCM wav)
+                    getCanonicalPcmFormat(sourceFormat)
+            };
         } else {
 logger.finer("FLAC converter: cannot de/encode: " + sourceFormat + " to " + targetEncoding);
             return new AudioFormat[] {};
@@ -168,31 +194,14 @@ logger.finer("FLAC converter: cannot de/encode: " + sourceFormat + " to " + targ
     @Override
     public AudioInputStream getAudioInputStream(AudioFormat targetFormat, AudioInputStream sourceStream) {
         AudioFormat sourceFormat = sourceStream.getFormat();
-        AudioFormat[] formats = getTargetFormats(targetFormat.getEncoding(), sourceFormat, false);
-        if (formats.length > 0) {
-            if (sourceFormat.equals(targetFormat)) {
-                return sourceStream;
-            } else if (sourceFormat.getChannels() == targetFormat.getChannels()
-                    && sourceFormat.getSampleSizeInBits() == targetFormat.getSampleSizeInBits()
-                    && !targetFormat.isBigEndian()
-                    && sourceFormat.getEncoding().equals(FlacEncoding.FLAC)
-                    && targetFormat.getEncoding().equals(
-                    AudioFormat.Encoding.PCM_SIGNED)) {
-                // decoder
-                return new Flac2PcmAudioInputStream(sourceStream, targetFormat,
-                        -1);
-            } else if (sourceFormat.getChannels() == targetFormat.getChannels()
-                    && sourceFormat.getSampleSizeInBits() == targetFormat.getSampleSizeInBits()
-                    && sourceFormat.getEncoding().equals(
-                    AudioFormat.Encoding.PCM_SIGNED)
-                    && targetFormat.getEncoding().equals(FlacEncoding.FLAC)) {
-                // encoder
-                throw new IllegalArgumentException("FLAC encoder not yet implemented");
-            } else {
-                throw new IllegalArgumentException("unable to convert " + sourceFormat + " to " + targetFormat);
-            }
-        } else {
+        if (!isCanonicalPcmTarget(targetFormat, sourceFormat)) {
             throw new IllegalArgumentException("conversion not supported");
         }
+        return new Flac2PcmAudioInputStream(sourceStream, targetFormat, -1);
+    }
+
+    @Override
+    public boolean isConversionSupported(AudioFormat targetFormat, AudioFormat sourceFormat) {
+        return isCanonicalPcmTarget(targetFormat, sourceFormat);
     }
 }

@@ -31,6 +31,7 @@ import org.kc7bfi.jflac.io.BitInputStream;
  * @author kc7bfi
  */
 public class CueIndex {
+    static final int LENGTH_BYTES = 12;
 
     /** bits */
     private static final int CUESHEET_INDEX_OFFSET_LEN = 64;

@@ -33,7 +33,8 @@ import org.kc7bfi.jflac.io.BitInputStream;
  */
 public class VorbisString {
 
-    protected byte[] entry;
+    protected byte[] entry = new byte[0];
+    private int length;
 
     /**
      * The constructor.
@@ -42,10 +43,25 @@ public class VorbisString {
      * @throws IOException Thrown if error reading from InputBitStream
      */
     public VorbisString(BitInputStream is) throws IOException {
+        this(is, Integer.MAX_VALUE);
+    }
+
+    VorbisString(BitInputStream is, int enclosingLength) throws IOException {
+        if (enclosingLength < 4) {
+            throw new IOException("Truncated Vorbis comment entry length");
+        }
         int elen = is.readRawIntLittleEndian();
+        if (elen < 0 || elen > enclosingLength - 4) {
+            throw new IOException("Vorbis comment entry exceeds metadata block");
+        }
+        length = elen + 4;
         if (elen == 0) return;
         entry = new byte[elen];
         is.readByteBlockAlignedNoCRC(entry, entry.length);
+    }
+
+    int getLength() {
+        return length;
     }
 
     /**

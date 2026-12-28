@@ -20,7 +20,6 @@
 
 package org.kc7bfi.jflac.sound.spi;
 
-import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -32,7 +31,6 @@ import java.lang.System.Logger.Level;
 import java.net.URL;
 import java.nio.file.Files;
 import javax.sound.sampled.AudioFileFormat;
-import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.UnsupportedAudioFileException;
@@ -59,8 +57,22 @@ public class FlacAudioFileReader extends AudioFileReader {
 
     private static final Logger logger = getLogger(FlacAudioFileReader.class.getName());
 
-    private FLACDecoder decoder;
-    private StreamInfo streamInfo;
+    private static final int HEADER_MARK_LIMIT = 1024 * 1024;
+
+    private static final class ParsedHeader {
+        private final FLACDecoder decoder;
+        private final StreamInfo streamInfo;
+        private final AudioFileFormat fileFormat;
+
+        private ParsedHeader(FLACDecoder decoder, StreamInfo streamInfo) {
+            this.decoder = decoder;
+            this.streamInfo = streamInfo;
+            this.fileFormat = new AudioFileFormat(
+                    FlacFileFormatType.FLAC,
+                    new FlacAudioFormat(streamInfo),
+                    AudioSystem.NOT_SPECIFIED);
+        }
+    }
 
     /**
      * Obtains the audio file format of the File provided. The File must point
@@ -75,7 +87,7 @@ public class FlacAudioFileReader extends AudioFileReader {
     @Override
     public AudioFileFormat getAudioFileFormat(File file) throws UnsupportedAudioFileException, IOException {
         try (InputStream inputStream = Files.newInputStream(file.toPath())) {
-            return getAudioFileFormat(new BufferedInputStream(inputStream), (int) file.length());
+            return parseHeader(inputStream).fileFormat;
         }
     }
 
@@ -93,7 +105,7 @@ public class FlacAudioFileReader extends AudioFileReader {
     @Override
     public AudioFileFormat getAudioFileFormat(URL url) throws UnsupportedAudioFileException, IOException {
         try (InputStream inputStream = url.openStream()) {
-            return getAudioFileFormat(inputStream instanceof BufferedInputStream ? inputStream : new BufferedInputStream(inputStream));
+            return parseHeader(inputStream).fileFormat;
         }
     }
 
@@ -109,7 +121,13 @@ public class FlacAudioFileReader extends AudioFileReader {
      */
     @Override
     public AudioFileFormat getAudioFileFormat(InputStream stream) throws UnsupportedAudioFileException, IOException {
-        return getAudioFileFormat(stream, AudioSystem.NOT_SPECIFIED);
+        boolean marked = stream.markSupported();
+        if (marked) stream.mark(HEADER_MARK_LIMIT);
+        try {
+            return parseHeader(stream).fileFormat;
+        } finally {
+            if (marked) stream.reset();
+        }
     }
 
     /**
@@ -124,60 +142,43 @@ public class FlacAudioFileReader extends AudioFileReader {
      * @throws IOException                   if an I/O exception occurs.
      */
     protected AudioFileFormat getAudioFileFormat(InputStream bitStream, int mediaLength) throws UnsupportedAudioFileException, IOException {
-logger.log(Level.DEBUG, "enter available: " + bitStream.available());
-        if (!bitStream.markSupported()) {
-            throw new IllegalArgumentException("must be mark supported");
-        }
-        AudioFormat format;
-        try {
-            bitStream.mark(1000);
-            decoder = new FLACDecoder(bitStream);
-            streamInfo = decoder.readStreamInfo();
-            if (streamInfo == null) {
-logger.log(Level.DEBUG, "FLAC file reader: no stream info found");
-                throw new UnsupportedAudioFileException("No StreamInfo found");
-            }
-
-            format = new FlacAudioFormat(streamInfo);
-        } catch (IOException ioe) {
-            if ("Could not find Stream Sync".equals(ioe.getMessage())) {
-logger.log(Level.DEBUG, "FLAC file reader: not a FLAC stream");
-logger.log(Level.TRACE, ioe.getMessage(), ioe);
-                throw (UnsupportedAudioFileException) new UnsupportedAudioFileException(ioe.getMessage()).initCause(ioe);
-            } else {
-                throw ioe;
-            }
-        } catch (Exception e) {
-logger.log(Level.DEBUG, e.toString());
-logger.log(Level.TRACE, e.toString(), e);
-            throw (UnsupportedAudioFileException) new UnsupportedAudioFileException(e.getMessage()).initCause(e);
-        } finally {
-            try {
-                bitStream.reset();
-            } catch (IOException e) {
-                logger.log(Level.INFO, e.getMessage());
-            }
-            logger.log(Level.DEBUG, "finally available: " + bitStream.available());
-        }
-logger.log(Level.DEBUG, "FLAC file reader: got stream with format " + format);
-        return new AudioFileFormat(FlacFileFormatType.FLAC, format, AudioSystem.NOT_SPECIFIED);
+        return getAudioFileFormat(bitStream);
     }
 
     @Override
     public AudioInputStream getAudioInputStream(File file) throws UnsupportedAudioFileException, IOException {
         InputStream inputStream = Files.newInputStream(file.toPath());
-        return getAudioInputStream(new BufferedInputStream(inputStream), (int) file.length());
+        try {
+            return createAudioInputStream(inputStream);
+        } catch (UnsupportedAudioFileException | IOException e) {
+            inputStream.close();
+            throw e;
+        }
     }
 
     @Override
     public AudioInputStream getAudioInputStream(URL url) throws UnsupportedAudioFileException, IOException {
         InputStream inputStream = url.openStream();
-        return getAudioInputStream(inputStream instanceof BufferedInputStream ? inputStream : new BufferedInputStream(inputStream));
+        try {
+            return createAudioInputStream(inputStream);
+        } catch (UnsupportedAudioFileException | IOException e) {
+            inputStream.close();
+            throw e;
+        }
     }
 
     @Override
     public AudioInputStream getAudioInputStream(InputStream stream) throws UnsupportedAudioFileException, IOException {
-        return getAudioInputStream(stream, AudioSystem.NOT_SPECIFIED);
+        if (!stream.markSupported()) {
+            throw new UnsupportedAudioFileException("FLAC stream probing requires mark/reset support");
+        }
+        stream.mark(HEADER_MARK_LIMIT);
+        try {
+            return createAudioInputStream(stream);
+        } catch (UnsupportedAudioFileException e) {
+            stream.reset();
+            throw e;
+        }
     }
 
     /**
@@ -194,17 +195,40 @@ logger.log(Level.DEBUG, "FLAC file reader: got stream with format " + format);
      * @throws IOException                   if an I/O exception occurs.
      */
     protected AudioInputStream getAudioInputStream(InputStream inputStream, int mediaLength) throws UnsupportedAudioFileException, IOException {
-        AudioFileFormat audioFileFormat = getAudioFileFormat(inputStream, mediaLength);
+        return getAudioInputStream(inputStream);
+    }
+
+    private ParsedHeader parseHeader(InputStream stream) throws UnsupportedAudioFileException {
+        try {
+            FLACDecoder decoder = new FLACDecoder(stream);
+            StreamInfo streamInfo = decoder.readStreamInfo();
+            if (streamInfo == null) {
+logger.log(Level.DEBUG, "FLAC file reader: no stream info found");
+                throw new UnsupportedAudioFileException("No StreamInfo found");
+            }
+            ParsedHeader parsed = new ParsedHeader(decoder, streamInfo);
+logger.log(Level.DEBUG, "FLAC file reader: got stream with format " + parsed.fileFormat.getFormat());
+            return parsed;
+        } catch (IOException e) {
+logger.log(Level.DEBUG, "FLAC file reader: not a FLAC stream");
+logger.log(Level.TRACE, e.getMessage(), e);
+            UnsupportedAudioFileException unsupported = new UnsupportedAudioFileException(e.getMessage());
+            unsupported.initCause(e);
+            throw unsupported;
+        }
+    }
+
+    private AudioInputStream createAudioInputStream(InputStream inputStream) throws UnsupportedAudioFileException, IOException {
+        ParsedHeader parsed = parseHeader(inputStream);
 
         // push back the StreamInfo
         ByteArrayOutputStream byteOutStream = new ByteArrayOutputStream();
         BitOutputStream bitOutStream = new BitOutputStream(byteOutStream);
         bitOutStream.writeByteBlock(Constants.STREAM_SYNC_STRING, Constants.STREAM_SYNC_STRING.length);
-        // TODO what if StreamInfo not last?
-        streamInfo.write(bitOutStream, false);
+        parsed.streamInfo.write(bitOutStream, parsed.streamInfo.isLast());
 
         // flush bit input stream
-        BitInputStream bis = decoder.getBitInputStream();
+        BitInputStream bis = parsed.decoder.getBitInputStream();
         int bytesLeft = bis.getInputBytesUnconsumed();
         byte[] b = new byte[bytesLeft];
         bis.readByteBlockAlignedNoCRC(b, bytesLeft);
@@ -213,6 +237,6 @@ logger.log(Level.DEBUG, "FLAC file reader: got stream with format " + format);
         ByteArrayInputStream byteInStream = new ByteArrayInputStream(byteOutStream.toByteArray());
 
         SequenceInputStream sequenceInputStream = new SequenceInputStream(byteInStream, inputStream);
-        return new AudioInputStream(sequenceInputStream, audioFileFormat.getFormat(), audioFileFormat.getFrameLength());
+        return new AudioInputStream(sequenceInputStream, parsed.fileFormat.getFormat(), AudioSystem.NOT_SPECIFIED);
     }
 }

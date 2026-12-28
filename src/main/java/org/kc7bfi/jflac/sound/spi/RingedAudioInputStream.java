@@ -131,7 +131,11 @@ public abstract class RingedAudioInputStream extends AudioInputStream {
      */
     @Override
     public synchronized int read() throws IOException {
-        fill();
+        checkIfStillOpen();
+        if (getFormat().getFrameSize() != 1) {
+            throw new IOException("cannot read a single byte if frame size is not 1");
+        }
+        if (buffer.getAvailable() == 0) fill();
         if (buffer.get(single, 0, 1) == -1) {
             return -1;
         } else {

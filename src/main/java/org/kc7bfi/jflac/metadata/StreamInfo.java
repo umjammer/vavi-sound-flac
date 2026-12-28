@@ -24,6 +24,7 @@ import java.io.IOException;
 
 import javax.sound.sampled.AudioFormat;
 
+import org.kc7bfi.jflac.Constants;
 import org.kc7bfi.jflac.io.BitInputStream;
 import org.kc7bfi.jflac.io.BitOutputStream;
 
@@ -66,38 +67,44 @@ public class StreamInfo extends Metadata {
      */
     public StreamInfo(BitInputStream is, int length, boolean isLast) throws IOException {
         super(isLast, length);
-        int usedBits = 0;
+        if (length != 34) {
+            throw new IOException("STREAMINFO metadata must be exactly 34 bytes");
+        }
 
         minBlockSize = is.readRawUInt(STREAMINFO_MIN_BLOCK_SIZE_LEN);
-        usedBits += STREAMINFO_MIN_BLOCK_SIZE_LEN;
 
         maxBlockSize = is.readRawUInt(STREAMINFO_MAX_BLOCK_SIZE_LEN);
-        usedBits += STREAMINFO_MAX_BLOCK_SIZE_LEN;
 
         minFrameSize = is.readRawUInt(STREAMINFO_MIN_FRAME_SIZE_LEN);
-        usedBits += STREAMINFO_MIN_FRAME_SIZE_LEN;
 
         maxFrameSize = is.readRawUInt(STREAMINFO_MAX_FRAME_SIZE_LEN);
-        usedBits += STREAMINFO_MAX_FRAME_SIZE_LEN;
 
         sampleRate = is.readRawUInt(STREAMINFO_SAMPLE_RATE_LEN);
-        usedBits += STREAMINFO_SAMPLE_RATE_LEN;
 
         channels = is.readRawUInt(STREAMINFO_CHANNELS_LEN) + 1;
-        usedBits += STREAMINFO_CHANNELS_LEN;
 
         bitsPerSample = is.readRawUInt(STREAMINFO_BITS_PER_SAMPLE_LEN) + 1;
-        usedBits += STREAMINFO_BITS_PER_SAMPLE_LEN;
 
         totalSamples = is.readRawULong(STREAMINFO_TOTAL_SAMPLES_LEN);
-        usedBits += STREAMINFO_TOTAL_SAMPLES_LEN;
 
         is.readByteBlockAlignedNoCRC(md5sum, STREAMINFO_MD5SUM_LEN / 8);
-        usedBits += 16 * 8;
 
-        // skip the rest of the block
-        length -= (usedBits / 8);
-        is.readByteBlockAlignedNoCRC(null, length);
+        if (minBlockSize < 16 || maxBlockSize < minBlockSize
+                || maxBlockSize > Constants.MAX_BLOCK_SIZE) {
+            throw new IOException("Invalid STREAMINFO block size range");
+        }
+        if (minFrameSize != 0 && maxFrameSize != 0 && minFrameSize > maxFrameSize) {
+            throw new IOException("Invalid STREAMINFO frame size range");
+        }
+        if (sampleRate == 0) {
+            throw new IOException("Invalid STREAMINFO sample rate");
+        }
+        if (channels < 1 || channels > Constants.MAX_CHANNELS) {
+            throw new IOException("Invalid STREAMINFO channel count");
+        }
+        if (bitsPerSample < 4 || bitsPerSample > 32) {
+            throw new IOException("Invalid STREAMINFO bits per sample");
+        }
     }
 
     /**

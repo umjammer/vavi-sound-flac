@@ -64,6 +64,10 @@ public class ChannelFixed extends Channel {
         this.residual = channelData.getResidual();
         this.order = order;
 
+        if (order > header.blockSize) {
+            throw new FrameDecodeException("Fixed predictor order exceeds block size");
+        }
+
         // read warm-up samples
         for (int u = 0; u < order; u++) {
             warmup[u] = is.readRawInt(bps);

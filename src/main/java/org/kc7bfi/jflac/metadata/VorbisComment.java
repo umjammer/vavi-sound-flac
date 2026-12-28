@@ -22,7 +22,9 @@ package org.kc7bfi.jflac.metadata;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.kc7bfi.jflac.io.BitInputStream;
 
@@ -35,9 +37,9 @@ import org.kc7bfi.jflac.io.BitInputStream;
 public class VorbisComment extends Metadata {
 
     static final String EMPTY_STRING = "";
-    protected byte[] vendorString;
-    protected int numComments;
-    protected VorbisString[] comments;
+    protected byte[] vendorString = new byte[0];
+    protected int numComments = 0;
+    protected VorbisString[] comments = new VorbisString[0];
 
     /**
      * The constructor.
@@ -49,18 +51,33 @@ public class VorbisComment extends Metadata {
      */
     public VorbisComment(BitInputStream is, int length, boolean isLast) throws IOException {
         super(isLast, length);
+        if (length < 8) {
+            throw new IOException("Vorbis comment metadata is too short");
+        }
+        int remaining = length;
 
         // read vendor string
         int len = is.readRawIntLittleEndian();
+        remaining -= 4;
+        if (len < 0 || len > remaining - 4) {
+            throw new IOException("Vorbis vendor string exceeds metadata block");
+        }
         vendorString = new byte[len];
         is.readByteBlockAlignedNoCRC(vendorString, vendorString.length);
+        remaining -= len;
 
         // read comments
         numComments = is.readRawIntLittleEndian();
-        if (numComments > 0) comments = new VorbisString[numComments];
-        for (int i = 0; i < numComments; i++) {
-            comments[i] = new VorbisString(is);
+        remaining -= 4;
+        if (numComments < 0 || numComments > remaining / 4) {
+            throw new IOException("Invalid Vorbis comment count");
         }
+        comments = new VorbisString[numComments];
+        for (int i = 0; i < numComments; i++) {
+            comments[i] = new VorbisString(is, remaining);
+            remaining -= comments[i].getLength();
+        }
+        is.readByteBlockAlignedNoCRC(null, remaining);
     }
 
     /**
@@ -168,5 +185,20 @@ public class VorbisComment extends Metadata {
             return v[0];
         else
             return EMPTY_STRING;
+    }
+
+    /**
+     * Converts this instance to name value pairs.
+     */
+    public Map<String, Object> toMap() {
+        Map<String, Object> props = new HashMap<>(comments.length);
+        for (VorbisString comment : comments) {
+            String s = comment.toString();
+            int eqpos = s.indexOf('=');
+            if (eqpos != -1) {
+                props.put(s.substring(0, eqpos).toLowerCase(), s.substring(eqpos + 1));
+            }
+        }
+        return props;
     }
 }

@@ -86,30 +86,35 @@ public class Picture extends Metadata {
      */
     public Picture(BitInputStream is, int length, boolean isLast) throws IOException {
         super(isLast, length);
-        int usedBits = 0;
+        if (length < 32) {
+            throw new IOException("Picture metadata is too short");
+        }
+        int remaining = length;
         byte[] data;
         int t = is.readRawUInt(32);
+        remaining -= 4;
         for (PictureType pt : PictureType.values())
             if (pt.picType == t)
                 pictureType = pt;
-        usedBits += 32;
 
         mimeTypeByteCount = is.readRawUInt(32);
-        usedBits += 32;
+        remaining -= 4;
+        requireLength(mimeTypeByteCount, remaining - 24, "MIME type");
 
         data = new byte[mimeTypeByteCount];
         is.readByteBlockAlignedNoCRC(data, mimeTypeByteCount);
-        usedBits += mimeTypeByteCount * 8;
+        remaining -= mimeTypeByteCount;
 
-        mimeString = new String(data);  // convert to a string
+        mimeString = new String(data, StandardCharsets.US_ASCII);  // convert to a string
 
         descStringByteCount = is.readRawUInt(32);
-        usedBits += 32;
+        remaining -= 4;
+        requireLength(descStringByteCount, remaining - 20, "description");
 
         if (descStringByteCount != 0) {
             data = new byte[descStringByteCount];
             is.readByteBlockAlignedNoCRC(data, descStringByteCount);
-            usedBits += descStringByteCount * 8;
+            remaining -= descStringByteCount;
             descString = new String(data, StandardCharsets.UTF_8);
 
         } else {
@@ -117,29 +122,34 @@ public class Picture extends Metadata {
         }
 
         picPixelWidth = is.readRawUInt(32);
-        usedBits += 32;
+        remaining -= 4;
 
         picPixelHeight = is.readRawUInt(32);
-        usedBits += 32;
+        remaining -= 4;
 
         picBitsPerPixel = is.readRawUInt(32);
-        usedBits += 32;
+        remaining -= 4;
 
         picColorCount = is.readRawUInt(32);
-        usedBits += 32;
+        remaining -= 4;
 
         picByteCount = is.readRawUInt(32);
-        usedBits += 32;
+        remaining -= 4;
+        requireLength(picByteCount, remaining, "image data");
 
         //get the image now
         image = new byte[picByteCount];
         is.readByteBlockAlignedNoCRC(image, picByteCount);
-        usedBits += picByteCount * 8;
+        remaining -= picByteCount;
 
         // skip the rest of the block if any        
-        length -= (usedBits / 8);
-        if (length > 0)
-            is.readByteBlockAlignedNoCRC(null, length);
+        is.readByteBlockAlignedNoCRC(null, remaining);
+    }
+
+    private static void requireLength(int nestedLength, int available, String field) throws IOException {
+        if (nestedLength < 0 || nestedLength > available) {
+            throw new IOException("Picture " + field + " exceeds metadata block");
+        }
     }
 
     public PictureType getPictureType() {

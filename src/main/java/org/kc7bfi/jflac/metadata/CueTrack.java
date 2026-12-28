@@ -31,6 +31,7 @@ import org.kc7bfi.jflac.io.BitInputStream;
  * @author kc7bfi
  */
 public class CueTrack {
+    static final int MIN_LENGTH_BYTES = 36;
 
     private static final int CUESHEET_TRACK_OFFSET_LEN = 64; // bits
     private static final int CUESHEET_TRACK_NUMBER_LEN = 8; // bits
@@ -51,9 +52,10 @@ public class CueTrack {
     /** The pre-emphasis flag: 0 for no pre-emphasis, 1 for pre-emphasis. */
     protected int preEmphasis;
     /** The number of track index points. */
-    protected byte numIndices;
+    protected int numIndices;
     /** NULL if num_indices == 0, else pointer to array of index points. */
     protected CueIndex[] indices;
+    private int length;
 
     /**
      * The constructor.
@@ -62,18 +64,33 @@ public class CueTrack {
      * @throws IOException Thrown if error reading from InputBitStream
      */
     public CueTrack(BitInputStream is) throws IOException {
+        this(is, Integer.MAX_VALUE);
+    }
+
+    CueTrack(BitInputStream is, int enclosingLength) throws IOException {
+        if (enclosingLength < MIN_LENGTH_BYTES) {
+            throw new IOException("Truncated cue sheet track");
+        }
         offset = is.readRawULong(CUESHEET_TRACK_OFFSET_LEN);
         number = (byte) is.readRawUInt(CUESHEET_TRACK_NUMBER_LEN);
         is.readByteBlockAlignedNoCRC(isrc, CUESHEET_TRACK_ISRC_LEN / 8);
         type = is.readRawUInt(CUESHEET_TRACK_TYPE_LEN);
         preEmphasis = is.readRawUInt(CUESHEET_TRACK_PRE_EMPHASIS_LEN);
         is.skipBitsNoCRC(CUESHEET_TRACK_RESERVED_LEN);
-        numIndices = (byte) is.readRawUInt(CUESHEET_TRACK_NUM_INDICES_LEN);
+        numIndices = is.readRawUInt(CUESHEET_TRACK_NUM_INDICES_LEN);
+        if (numIndices > (enclosingLength - MIN_LENGTH_BYTES) / CueIndex.LENGTH_BYTES) {
+            throw new IOException("Cue sheet index count exceeds metadata block");
+        }
+        length = MIN_LENGTH_BYTES + numIndices * CueIndex.LENGTH_BYTES;
         if (numIndices > 0) {
             indices = new CueIndex[numIndices];
             for (int j = 0; j < numIndices; j++) {
                 indices[j] = new CueIndex(is);
             }
         }
+    }
+
+    int getLength() {
+        return length;
     }
 }
