@@ -84,14 +84,25 @@ public class Flac2PcmAudioInputStream extends RingedAudioInputStream implements 
             initDecoder();
         }
         if (decoder.isEOF()) {
-            buffer.setEOF(true);
+            finishAtEndOfStream();
         } else {
             Frame frame = decoder.readNextFrame();
             if (frame != null) {
                 pcmData = decoder.decodeFrame(frame, pcmData);
                 processPCM(pcmData);
+            } else {
+                finishAtEndOfStream();
             }
         }
+    }
+
+    private void finishAtEndOfStream() throws IOException {
+        long totalSamples = streamInfo == null ? 0 : streamInfo.getTotalSamples();
+        if (totalSamples > 0 && decoder.getSamplesDecoded() < totalSamples) {
+            throw new IOException("Unexpected end of FLAC stream after "
+                    + decoder.getSamplesDecoded() + " of " + totalSamples + " samples");
+        }
+        buffer.setEOF(true);
     }
 
     /**

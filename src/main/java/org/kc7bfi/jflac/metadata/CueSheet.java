@@ -31,6 +31,7 @@ import org.kc7bfi.jflac.io.BitInputStream;
  * @author kc7bfi
  */
 public class CueSheet extends Metadata {
+    private static final int CUESHEET_HEADER_LENGTH_BYTES = 396;
 
     private static final int CUESHEET_MEDIA_CATALOG_NUMBER_LEN = 128 * 8; // bits
     private static final int CUESHEET_LEAD_IN_LEN = 64; // bits
@@ -65,18 +66,27 @@ public class CueSheet extends Metadata {
      */
     public CueSheet(BitInputStream is, int length, boolean isLast) throws IOException {
         super(isLast, length);
+        if (length < CUESHEET_HEADER_LENGTH_BYTES) {
+            throw new IOException("Cue sheet metadata is too short");
+        }
+        int remaining = length - CUESHEET_HEADER_LENGTH_BYTES;
         is.readByteBlockAlignedNoCRC(mediaCatalogNumber, CUESHEET_MEDIA_CATALOG_NUMBER_LEN / 8);
         leadIn = is.readRawULong(CUESHEET_LEAD_IN_LEN);
         isCD = (is.readRawUInt(CUESHEET_IS_CD_LEN) != 0);
         is.skipBitsNoCRC(CUESHEET_RESERVED_LEN);
         numTracks = is.readRawUInt(CUESHEET_NUM_TRACKS_LEN);
+        if (numTracks > remaining / CueTrack.MIN_LENGTH_BYTES) {
+            throw new IOException("Cue sheet track count exceeds metadata block");
+        }
 
         if (numTracks > 0) {
             tracks = new CueTrack[numTracks];
             for (int i = 0; i < numTracks; i++) {
-                tracks[i] = new CueTrack(is);
+                tracks[i] = new CueTrack(is, remaining);
+                remaining -= tracks[i].getLength();
             }
         }
+        is.readByteBlockAlignedNoCRC(null, remaining);
     }
 
     /**

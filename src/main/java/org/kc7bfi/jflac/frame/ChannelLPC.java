@@ -73,6 +73,10 @@ public class ChannelLPC extends Channel {
         this.residual = channelData.getResidual();
         this.order = order;
 
+        if (order > header.blockSize) {
+            throw new FrameDecodeException("LPC predictor order exceeds block size");
+        }
+
         // read warm-up samples
         //logger.log(Level.DEBUG, "Order="+order);
         for (int u = 0; u < order; u++) {

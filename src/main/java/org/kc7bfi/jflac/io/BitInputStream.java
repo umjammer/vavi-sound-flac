@@ -417,6 +417,32 @@ public class BitInputStream {
      * @throws IOException On read error
      */
     public void readRiceSignedBlock(int[] vals, int pos, int nvals, int parameter) throws IOException {
+        if (parameter < 0 || parameter > 30 || pos < 0 || nvals < 0
+                || pos > vals.length - nvals) {
+            throw new IOException("Invalid Rice block bounds or parameter");
+        }
+
+        long maxQuotient = 0xffff_ffffL >>> parameter;
+        for (int i = 0; i < nvals; i++) {
+            long quotient = 0;
+            while (readBit() == 0) {
+                if (++quotient > maxQuotient) {
+                    throw new IOException("Rice residual is outside the signed 32-bit range");
+                }
+            }
+
+            long folded = (quotient << parameter) | readRawULong(parameter);
+            if (folded > 0xffff_ffffL) {
+                throw new IOException("Rice residual is outside the signed 32-bit range");
+            }
+            vals[pos + i] = (folded & 1) == 0
+                    ? (int) (folded >>> 1)
+                    : (int) (-(folded >>> 1) - 1);
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private void readRiceSignedBlockLegacy(int[] vals, int pos, int nvals, int parameter) throws IOException {
         int j, valI = 0;
         int cbits = 0, uval = 0, msbs = 0, lsbsLeft = 0;
         byte blurb, saveBlurb;

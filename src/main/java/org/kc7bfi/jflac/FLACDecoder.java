@@ -20,6 +20,7 @@
 
 package org.kc7bfi.jflac;
 
+import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -259,20 +260,26 @@ public class FLACDecoder {
      * @return the ByteData that was filled (may be a new instance from <code>space</code>)
      */
     public ByteData decodeFrame(Frame frame, ByteData pcmData) {
+        int sampleSize = streamInfo.getBitsPerSample();
+        if (sampleSize != 8 && sampleSize != 16 && sampleSize != 24) {
+            throw new IllegalArgumentException("Unsupported PCM sample size: " + sampleSize + " bits");
+        }
         // required size of the byte buffer
-        int byteSize = frame.header.blockSize * channels * ((streamInfo.getBitsPerSample() + 7) / 2);
+        int byteSize = Math.multiplyExact(
+                Math.multiplyExact(frame.header.blockSize, channels),
+                (sampleSize + 7) / 8);
         if (pcmData == null || pcmData.getData().length < byteSize) {
             pcmData = new ByteData(byteSize);
         } else {
             pcmData.setLen(0);
         }
-        if (streamInfo.getBitsPerSample() == 8) {
+        if (sampleSize == 8) {
             for (int i = 0; i < frame.header.blockSize; i++) {
                 for (int channel = 0; channel < channels; channel++) {
-                    pcmData.append((byte) (channelData[channel].getOutput()[i] + 0x80));
+                    pcmData.append((byte) channelData[channel].getOutput()[i]);
                 }
             }
-        } else if (streamInfo.getBitsPerSample() == 16) {
+        } else if (sampleSize == 16) {
             for (int i = 0; i < frame.header.blockSize; i++) {
                 for (int channel = 0; channel < channels; channel++) {
                     short val = (short) (channelData[channel].getOutput()[i]);
@@ -280,7 +287,7 @@ public class FLACDecoder {
                     pcmData.append((byte) ((val >> 8) & 0xff));
                 }
             }
-        } else if (streamInfo.getBitsPerSample() == 24) {
+        } else if (sampleSize == 24) {
             for (int i = 0; i < frame.header.blockSize; i++) {
                 for (int channel = 0; channel < channels; channel++) {
                     int val = (channelData[channel].getOutput()[i]);
@@ -317,10 +324,15 @@ public class FLACDecoder {
         Vector<Metadata> metadataList = new Vector<>();
         metadataLength = 0;
         Metadata metadata;
+        boolean first = true;
         do {
             metadata = readNextMetadata();
+            if (first && !(metadata instanceof StreamInfo)) {
+                throw new IOException("STREAMINFO must be the first metadata block");
+            }
             metadataList.add(metadata);
             metadataLength += metadata.getLength();
+            first = false;
         } while (!metadata.isLast());
         return metadataList.toArray(new Metadata[0]);
     }
@@ -351,21 +363,16 @@ public class FLACDecoder {
      */
     public void decode() throws IOException {
         readMetadata();
-        try {
-            while (true) {
-                findFrameSync();
-                try {
-                    readFrame();
-                    frameListeners.processFrame(frame);
-                    if (!callPCMProcessors(frame))
-                        throw new EOFException();
-                } catch (FrameDecodeException e) {
-                    logger.log(Level.DEBUG, e.getMessage(), e);
-                    badFrames++;
-                }
+        while (findFrameSyncOrEOF()) {
+            try {
+                readFrame();
+                frameListeners.processFrame(frame);
+                if (!callPCMProcessors(frame))
+                    return;
+            } catch (FrameDecodeException e) {
+                logger.log(Level.DEBUG, e.getMessage(), e);
+                badFrames++;
             }
-        } catch (EOFException e) {
-            eof = true;
         }
     }
 
@@ -375,19 +382,14 @@ public class FLACDecoder {
      * @throws IOException On read error
      */
     public void decodeFrames() throws IOException {
-        try {
-            while (true) {
-                findFrameSync();
-                try {
-                    readFrame();
-                    frameListeners.processFrame(frame);
-                    callPCMProcessors(frame);
-                } catch (FrameDecodeException e) {
-                    badFrames++;
-                }
+        while (findFrameSyncOrEOF()) {
+            try {
+                readFrame();
+                frameListeners.processFrame(frame);
+                callPCMProcessors(frame);
+            } catch (FrameDecodeException e) {
+                badFrames++;
             }
-        } catch (EOFException e) {
-            eof = true;
         }
     }
 
@@ -630,20 +632,15 @@ logger.log(Level.TRACE, String.format("Jump backward samples %d for %d to %d%n",
         bitStream.reset();
         samplesDecoded = from.getSampleNumber();
 
-        try {
-            while (true) {
-                findFrameSync();
-                try {
-                    readFrame();
-                    frameListeners.processFrame(frame);
-                    callPCMProcessors(frame);
-                } catch (FrameDecodeException e) {
-                    badFrames++;
-                }
-                if (to != null && samplesDecoded >= to.getSampleNumber()) return;
+        while (findFrameSyncOrEOF()) {
+            try {
+                readFrame();
+                frameListeners.processFrame(frame);
+                callPCMProcessors(frame);
+            } catch (FrameDecodeException e) {
+                badFrames++;
             }
-        } catch (EOFException e) {
-            eof = true;
+            if (to != null && samplesDecoded >= to.getSampleNumber()) return;
         }
     }
 
@@ -654,21 +651,15 @@ logger.log(Level.TRACE, String.format("Jump backward samples %d for %d to %d%n",
      * @throws IOException on read error
      */
     public Frame readNextFrame() throws IOException {
+        if (!findFrameSyncOrEOF()) return null;
         try {
-            while (true) {
-                findFrameSync(); // above function sets the status for us
-                try {
-                    readFrame();
-                    return frame;
-                } catch (FrameDecodeException e) {
-logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of " + streamInfo.getTotalSamples(), e);
-                    badFrames++;
-                }
-            }
-        } catch (EOFException e) {
-            eof = true;
+            readFrame();
+            return frame;
+        } catch (FrameDecodeException e) {
+logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of " + (streamInfo != null ? streamInfo.getTotalSamples() : -1), e);
+            badFrames++;
+            throw new IOException("Could not decode FLAC frame", e);
         }
-        return null;
     }
 
     /**
@@ -730,27 +721,34 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         boolean isLast = (bitStream.readRawUInt(Metadata.STREAM_METADATA_IS_LAST_LEN) != 0);
         int type = bitStream.readRawUInt(Metadata.STREAM_METADATA_TYPE_LEN);
         int length = bitStream.readRawUInt(Metadata.STREAM_METADATA_LENGTH_LEN);
+        if (type == Metadata.METADATA_TYPE_STREAMINFO && length != 34) {
+            throw new IOException("STREAMINFO metadata must be exactly 34 bytes");
+        }
+        byte[] body = new byte[length];
+        bitStream.readByteBlockAlignedNoCRC(body, length);
+        BitInputStream metadataStream = new BitInputStream(new ByteArrayInputStream(body));
 
         if (type == Metadata.METADATA_TYPE_STREAMINFO) {
-            metadata = new StreamInfo(bitStream, length, isLast);
-            if (((StreamInfo) metadata).getTotalSamples() > 0) {
-                streamInfo = (StreamInfo) metadata;
-                pcmProcessors.processStreamInfo(streamInfo);
+            if (streamInfo != null) {
+                throw new IOException("Duplicate STREAMINFO metadata block");
             }
+            metadata = new StreamInfo(metadataStream, length, isLast);
+            streamInfo = (StreamInfo) metadata;
+            pcmProcessors.processStreamInfo(streamInfo);
         } else if (type == Metadata.METADATA_TYPE_SEEKTABLE) {
-            metadata = seekTable = new SeekTable(bitStream, length, isLast);
+            metadata = seekTable = new SeekTable(metadataStream, length, isLast);
         } else if (type == Metadata.METADATA_TYPE_APPLICATION) {
-            metadata = new Application(bitStream, length, isLast);
+            metadata = new Application(metadataStream, length, isLast);
         } else if (type == Metadata.METADATA_TYPE_PADDING) {
-            metadata = new Padding(bitStream, length, isLast);
+            metadata = new Padding(metadataStream, length, isLast);
         } else if (type == Metadata.METADATA_TYPE_VORBIS_COMMENT) {
-            metadata = vorbisComment = new VorbisComment(bitStream, length, isLast);
+            metadata = vorbisComment = new VorbisComment(metadataStream, length, isLast);
         } else if (type == Metadata.METADATA_TYPE_CUESHEET) {
-            metadata = new CueSheet(bitStream, length, isLast);
+            metadata = new CueSheet(metadataStream, length, isLast);
         } else if (type == Metadata.METADATA_TYPE_PICTURE) {
-            metadata = new Picture(bitStream, length, isLast);
+            metadata = new Picture(metadataStream, length, isLast);
         } else {
-            metadata = new Unknown(bitStream, length, isLast);
+            metadata = new Unknown(metadataStream, length, isLast);
         }
         frameListeners.processMetadata(metadata);
         //if (isLast) state = DECODER_SEARCH_FOR_FRAME_SYNC;
@@ -776,6 +774,16 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         bitStream.readByteBlockAlignedNoCRC(null, skip);
     }
 
+    private boolean findFrameSyncOrEOF() throws IOException {
+        try {
+            findFrameSync();
+            return true;
+        } catch (EOFException e) {
+            eof = true;
+            return false;
+        }
+    }
+
     public void findFrameSync() throws IOException {
         boolean first = true;
         //int cnt=0;
@@ -785,7 +793,7 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         if (streamInfo != null && (streamInfo.getTotalSamples() > 0)) {
             if (samplesDecoded >= streamInfo.getTotalSamples()) {
                 //state = DECODER_END_OF_STREAM;
-                return;
+                throw new EOFException();
             }
         }
 
@@ -818,6 +826,7 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         } catch (EOFException e) {
             if (!first) frameListeners.processError("FindSync LOST_SYNC: Left over data in file");
             //state = DECODER_END_OF_STREAM;
+            throw e;
         }
     }
 
@@ -846,6 +855,7 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
             frameListeners.processError("Found bad header: " + e);
             throw new FrameDecodeException("Bad Frame Header: " + e, e);
         }
+        validateFrameHeader();
         //if (state == DECODER_SEARCH_FOR_FRAME_SYNC) return false;
         allocateOutput(frame.header.blockSize, frame.header.channels);
         for (channel = 0; channel < frame.header.channels; channel++) {
@@ -934,6 +944,31 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         return frame;
     }
 
+    private void validateFrameHeader() throws FrameDecodeException {
+        if (streamInfo == null) return;
+        if (frame.header.sampleRate != streamInfo.getSampleRate()) {
+            throw new FrameDecodeException("Frame sample rate does not match STREAMINFO");
+        }
+        if (frame.header.channels != streamInfo.getChannels()) {
+            throw new FrameDecodeException("Frame channel count does not match STREAMINFO");
+        }
+        if (frame.header.bitsPerSample != streamInfo.getBitsPerSample()) {
+            throw new FrameDecodeException("Frame bits per sample does not match STREAMINFO");
+        }
+        if (frame.header.blockSize > streamInfo.getMaxBlockSize()) {
+            throw new FrameDecodeException("Frame block size is outside STREAMINFO range");
+        }
+        if (frame.header.blockSize < streamInfo.getMinBlockSize()) {
+            long totalSamples = streamInfo.getTotalSamples();
+            boolean isKnownFinalFrame = totalSamples > 0
+                    && frame.header.blockSize <= totalSamples
+                    && frame.header.sampleNumber == totalSamples - frame.header.blockSize;
+            if (!isKnownFinalFrame) {
+                throw new FrameDecodeException("Frame block size is outside STREAMINFO range");
+            }
+        }
+    }
+
     private void readSubframe(int channel, int bps) throws IOException, FrameDecodeException {
         int x;
 
@@ -944,7 +979,16 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
 
         int wastedBits = 0;
         if (haveWastedBits) {
-            wastedBits = bitStream.readUnaryUnsigned() + 1;
+            wastedBits = 1;
+            while (bitStream.readBit() == 0) {
+                if (wastedBits >= bps) {
+                    throw new FrameDecodeException("Invalid wasted-bits count");
+                }
+                wastedBits++;
+            }
+            if (wastedBits >= bps) {
+                throw new FrameDecodeException("Invalid wasted-bits count");
+            }
             bps -= wastedBits;
         }
 

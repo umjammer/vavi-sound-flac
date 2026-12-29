@@ -22,6 +22,7 @@ package org.kc7bfi.jflac.frame;
 
 import java.io.IOException;
 
+import org.kc7bfi.jflac.FrameDecodeException;
 import org.kc7bfi.jflac.io.BitInputStream;
 
 
@@ -47,22 +48,11 @@ public class EntropyPartitionedRice extends EntropyCodingMethod {
      * @throws IOException On error reading from InputBitStream
      */
     @Override
-    void readResidual(BitInputStream is, int predictorOrder, int partitionOrder, Header header, int[] residual) throws IOException {
+    void readResidual(BitInputStream is, int predictorOrder, int partitionOrder, Header header, int[] residual) throws IOException, FrameDecodeException {
 //        logger.log(Level.DEBUG, "readResidual Pred="+predictorOrder+" part="+partitionOrder);
         int sample = 0;
         int partitions = 1 << partitionOrder;
-        int partitionSamples = partitionOrder > 0 ? header.blockSize >> partitionOrder : header.blockSize - predictorOrder;
-        if (predictorOrder == 0) {
-            if (header.blockSize < predictorOrder) {
-//                logger.log(Level.DEBUG, String.format("NEED RESYNC  %d - %d%n", header.blockSize, predictorOrder));
-                return;
-            }
-        } else {
-            if (partitionSamples < predictorOrder) {
-//                logger.log(Level.DEBUG, String.format("NEED RESYNC2  %d - %d%n", partitionSamples , predictorOrder));
-                return;
-            }
-        }
+        int partitionSamples = validatePartitioning(predictorOrder, partitionOrder, header);
         contents.ensureSize(Math.max(6, partitionOrder));
 //        contents.parameters = new int[partitions];
 

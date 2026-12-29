@@ -46,7 +46,10 @@ public class LPCPredictor {
                 sum += qlpCoeff[j] * data[startAt + i - j - 1];
             }
 //            if (logger.isLoggable(Level.DEBUG)) System.out.print((sum >> lpQuantization) + " ");
-            data[startAt + i] = residual[i] + (sum >> lpQuantization);
+            int prediction = lpQuantization >= 0
+                    ? sum >> lpQuantization
+                    : sum << -lpQuantization;
+            data[startAt + i] = residual[i] + prediction;
         }
 //        if (logger.isLoggable(Level.DEBUG)) {
 //            System.out.println();
@@ -74,7 +77,10 @@ public class LPCPredictor {
             long sum = 0;
             for (int j = 0; j < order; j++)
                 sum += (long) qlpCoeff[j] * (long) (data[startAt + i - j - 1]);
-            data[startAt + i] = residual[i] + (int) (sum >> lpQuantization);
+            long prediction = lpQuantization >= 0
+                    ? sum >> lpQuantization
+                    : sum << -lpQuantization;
+            data[startAt + i] = residual[i] + (int) prediction;
         }
     }
 }

@@ -22,6 +22,7 @@ package org.kc7bfi.jflac.frame;
 
 import java.io.IOException;
 
+import org.kc7bfi.jflac.FrameDecodeException;
 import org.kc7bfi.jflac.io.BitInputStream;
 
 
@@ -42,5 +43,22 @@ public abstract class EntropyCodingMethod {
      * @param residual       The residual signal (output)
      * @throws IOException On error reading from InputBitStream
      */
-    abstract void readResidual(BitInputStream is, int predictorOrder, int partitionOrder, Header header, int[] residual) throws IOException;
+    abstract void readResidual(BitInputStream is, int predictorOrder, int partitionOrder, Header header, int[] residual) throws IOException, FrameDecodeException;
+
+    protected static int validatePartitioning(int predictorOrder, int partitionOrder, Header header) throws FrameDecodeException {
+        int partitions = 1 << partitionOrder;
+        if (predictorOrder > header.blockSize) {
+            throw new FrameDecodeException("Predictor order exceeds block size");
+        }
+        if (partitionOrder > 0 && (header.blockSize & (partitions - 1)) != 0) {
+            throw new FrameDecodeException("Block size is not divisible by Rice partitions");
+        }
+        int partitionSamples = partitionOrder == 0
+                ? header.blockSize - predictorOrder
+                : header.blockSize >> partitionOrder;
+        if (partitionOrder > 0 && partitionSamples <= predictorOrder) {
+            throw new FrameDecodeException("Rice partition is smaller than predictor order");
+        }
+        return partitionSamples;
+    }
 }

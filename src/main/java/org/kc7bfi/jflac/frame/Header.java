@@ -78,8 +78,7 @@ public class Header {
         int blocksizeHint = 0;
         int sampleRateHint = 0;
         ByteData rawHeader = new ByteData(16); // MAGIC NUMBER based on the maximum frame header size, including CRC
-        boolean isKnownVariableBlockSizeStream = (streamInfo != null && streamInfo.getMinBlockSize() != streamInfo.getMaxBlockSize());
-        boolean isKnownFixedBlockSizeStream = (streamInfo != null && streamInfo.getMinBlockSize() == streamInfo.getMaxBlockSize());
+        boolean variableBlockSize = (headerWarmup[1] & 0x01) != 0;
 
         // init the raw header with the saved bits from synchronization
         rawHeader.append(headerWarmup[0]);
@@ -106,10 +105,7 @@ public class Header {
         int bsType = (rawHeader.getData(2) >> 4) & 0x0f;
         switch (bsType) {
         case 0:
-            if (!isKnownFixedBlockSizeStream)
-                throw new BadHeaderException("Unknown Block Size (0)");
-            blockSize = streamInfo.getMinBlockSize();
-            break;
+            throw new BadHeaderException("Reserved Block Size (0)");
         case 1:
             blockSize = 192;
             break;
@@ -244,17 +240,16 @@ public class Header {
             throw new BadHeaderException("this should be a zero padding bit");
         }
 
-        if ((blocksizeHint != 0) && isKnownVariableBlockSizeStream) {
+        if (variableBlockSize) {
             sampleNumber = is.readUTF8Long(rawHeader);
-            if (sampleNumber == 0xffff_ffff_ffff_ffffL) { // i.e. non-UTF8 code...
+            if (sampleNumber == 0xffff_ffff_ffff_ffffL || sampleNumber > 0xf_ffff_ffffL) { // i.e. non-UTF8 code...
                 throw new BadHeaderException("Bad Sample Number");
             }
         } else {
             frameNumber = is.readUTF8Int(rawHeader);
-            if (frameNumber == 0xffff_ffff) { // i.e. non-UTF8 code...
+            if (frameNumber < 0) { // i.e. non-UTF8 code or outside the frame-number range
                 throw new BadHeaderException("Bad Last Frame");
             }
-            sampleNumber = (long) streamInfo.getMinBlockSize() * (long) frameNumber;
         }
 
         if (blocksizeHint != 0) {
@@ -266,6 +261,14 @@ public class Header {
                 blockSizeCode = (blockSizeCode << 8) | blockSizeCode2;
             }
             blockSize = blockSizeCode + 1;
+        }
+
+        if (blockSize <= 0 || blockSize > Constants.MAX_BLOCK_SIZE) {
+            throw new BadHeaderException("Bad Block Size (" + blockSize + ")");
+        }
+        if (!variableBlockSize) {
+            int fixedBlockSize = streamInfo != null ? streamInfo.getMaxBlockSize() : blockSize;
+            sampleNumber = (long) fixedBlockSize * frameNumber;
         }
 
         if (sampleRateHint != 0) {
@@ -282,6 +285,9 @@ public class Header {
                 sampleRate = sampleRateCode;
             else
                 sampleRate = sampleRateCode * 10;
+        }
+        if (sampleRate <= 0) {
+            throw new BadHeaderException("Bad Sample Rate (" + sampleRate + ")");
         }
 
         // read the CRC-8 byte

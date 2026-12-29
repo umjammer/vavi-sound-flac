@@ -47,6 +47,9 @@ public class Application extends Metadata {
      */
     public Application(BitInputStream is, int length, boolean isLast) throws IOException {
         super(isLast, length);
+        if (length < APPLICATION_ID_LEN / 8) {
+            throw new IOException("Application metadata is too short");
+        }
         is.readByteBlockAlignedNoCRC(id, APPLICATION_ID_LEN / 8);
         length -= APPLICATION_ID_LEN / 8;
 

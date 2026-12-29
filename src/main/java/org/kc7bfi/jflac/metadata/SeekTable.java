@@ -53,7 +53,7 @@ public class SeekTable extends Metadata {
         for (int i = 0; i < points.length; i++) {
             points[i] = new SeekPoint(is);
         }
-        length -= (length * SEEKPOINT_LENGTH_BYTES);
+        length -= numPoints * SEEKPOINT_LENGTH_BYTES;
 
         // if there is a partial point left, skip over it
         if (length > 0) is.readByteBlockAlignedNoCRC(null, length);
