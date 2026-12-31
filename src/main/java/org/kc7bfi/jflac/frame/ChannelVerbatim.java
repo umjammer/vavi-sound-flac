@@ -51,6 +51,13 @@ public class ChannelVerbatim extends Channel {
 
         data = channelData.getResidual();
 
+        if (bps > 32) {
+            for (int i = 0; i < header.blockSize; i++) {
+                channelData.getWideOutput()[i] = is.readRawLong(bps);
+            }
+            return;
+        }
+
         for (int i = 0; i < header.blockSize; i++) {
             data[i] = is.readRawInt(bps);
         }

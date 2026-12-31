@@ -219,6 +219,17 @@ public class WavWriter {
                         }
                 }
                 os.write(s8buffer, 0, sample);
+            } else if (bps == 32) {
+                sample = 0;
+                for (wideSample = 0; wideSample < wideSamples; wideSample++)
+                    for (channel = 0; channel < channels; channel++) {
+                        int val = channelData[channel].getOutput()[wideSample];
+                        s8buffer[sample++] = (byte) (val & 0xff);
+                        s8buffer[sample++] = (byte) ((val >> 8) & 0xff);
+                        s8buffer[sample++] = (byte) ((val >> 16) & 0xff);
+                        s8buffer[sample++] = (byte) ((val >> 24) & 0xff);
+                    }
+                os.write(s8buffer, 0, sample);
             }
         }
     }

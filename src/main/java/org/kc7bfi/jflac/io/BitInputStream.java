@@ -336,6 +336,18 @@ public class BitInputStream {
     }
 
     /**
+     * read bits into a signed long.
+     *
+     * @param bits The number of bits to read, 1..64
+     * @return The bits as a signed long
+     * @throws IOException Thrown if error reading input stream
+     */
+    public long readRawLong(int bits) throws IOException {
+        int bitsToLeft = 64 - bits;
+        return readRawULong(bits) << bitsToLeft >> bitsToLeft;
+    }
+
+    /**
      * read bits into an unsigned long.
      *
      * @param bits The number of bits to read

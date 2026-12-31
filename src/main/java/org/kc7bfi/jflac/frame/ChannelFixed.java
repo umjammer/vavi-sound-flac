@@ -42,7 +42,7 @@ public class ChannelFixed extends Channel {
     /** The polynomial order. */
     private final int order;
     /** Warmup samples to prime the predictor, length == order. */
-    private final int[] warmup = new int[MAX_FIXED_ORDER];
+    private final long[] warmup = new long[MAX_FIXED_ORDER];
     /** The residual signal, length == (blocksize minus order) samples. */
     private final int[] residual;
 
@@ -70,7 +70,7 @@ public class ChannelFixed extends Channel {
 
         // read warm-up samples
         for (int u = 0; u < order; u++) {
-            warmup[u] = is.readRawInt(bps);
+            warmup[u] = is.readRawLong(bps);
         }
 
         // read entropy coding method info
@@ -86,8 +86,13 @@ public class ChannelFixed extends Channel {
         pr.readResidual(is, order, pr.order, header, channelData.getResidual());
 
         // decode the subframe
-        System.arraycopy(warmup, 0, channelData.getOutput(), 0, order);
-        FixedPredictor.restoreSignal(residual, header.blockSize - order, order, channelData.getOutput(), order);
+        if (bps > 32) {
+            System.arraycopy(warmup, 0, channelData.getWideOutput(), 0, order);
+            FixedPredictor.restoreSignal(residual, header.blockSize - order, order, channelData.getWideOutput(), order);
+        } else {
+            for (int u = 0; u < order; u++) channelData.getOutput()[u] = (int) warmup[u];
+            FixedPredictor.restoreSignal(residual, header.blockSize - order, order, channelData.getOutput(), order);
+        }
     }
 
     @Override

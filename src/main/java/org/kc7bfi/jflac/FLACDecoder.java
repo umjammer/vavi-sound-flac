@@ -261,7 +261,7 @@ public class FLACDecoder {
      */
     public ByteData decodeFrame(Frame frame, ByteData pcmData) {
         int sampleSize = streamInfo.getBitsPerSample();
-        if (sampleSize != 8 && sampleSize != 16 && sampleSize != 24) {
+        if (sampleSize != 8 && sampleSize != 16 && sampleSize != 24 && sampleSize != 32) {
             throw new IllegalArgumentException("Unsupported PCM sample size: " + sampleSize + " bits");
         }
         // required size of the byte buffer
@@ -294,6 +294,16 @@ public class FLACDecoder {
                     pcmData.append((byte) (val & 0xff));
                     pcmData.append((byte) ((val >> 8) & 0xff));
                     pcmData.append((byte) ((val >> 16) & 0xff));
+                }
+            }
+        } else { // 32
+            for (int i = 0; i < frame.header.blockSize; i++) {
+                for (int channel = 0; channel < channels; channel++) {
+                    int val = (channelData[channel].getOutput()[i]);
+                    pcmData.append((byte) (val & 0xff));
+                    pcmData.append((byte) ((val >> 8) & 0xff));
+                    pcmData.append((byte) ((val >> 16) & 0xff));
+                    pcmData.append((byte) ((val >> 24) & 0xff));
                 }
             }
         }
@@ -894,7 +904,9 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         frame.setCRC((short) bitStream.readRawUInt(FRAME_FOOTER_CRC_LEN));
         if (frameCRC == frame.getCRC()) {
             // Undo any special channel coding
-            switch (frame.header.channelAssignment) {
+            if (frame.header.bitsPerSample == 32) {
+                undoWideChannelCoding();
+            } else switch (frame.header.channelAssignment) {
             case Constants.CHANNEL_ASSIGNMENT_INDEPENDENT:
                 // do nothing
                 break;
@@ -944,6 +956,32 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         return frame;
     }
 
+    /** Undoes the channel coding of a 32 bit frame, where the side channel has 33 bits. */
+    private void undoWideChannelCoding() {
+        int assignment = frame.header.channelAssignment;
+        if (assignment == Constants.CHANNEL_ASSIGNMENT_INDEPENDENT) return;
+
+        int[] ch0 = channelData[0].getOutput();
+        int[] ch1 = channelData[1].getOutput();
+        long[] side = channelData[assignment == Constants.CHANNEL_ASSIGNMENT_RIGHT_SIDE ? 0 : 1].getWideOutput();
+        for (int i = 0; i < frame.header.blockSize; i++) {
+            switch (assignment) {
+            case Constants.CHANNEL_ASSIGNMENT_LEFT_SIDE:
+                ch1[i] = (int) (ch0[i] - side[i]);
+                break;
+            case Constants.CHANNEL_ASSIGNMENT_RIGHT_SIDE:
+                ch0[i] = (int) (ch1[i] + side[i]);
+                break;
+            case Constants.CHANNEL_ASSIGNMENT_MID_SIDE:
+                long mid = ((long) ch0[i] << 1) | (side[i] & 1);
+                ch0[i] = (int) ((mid + side[i]) >> 1);
+                ch1[i] = (int) ((mid - side[i]) >> 1);
+                break;
+            default:
+            }
+        }
+    }
+
     private void validateFrameHeader() throws FrameDecodeException {
         if (streamInfo == null) return;
         if (frame.header.sampleRate != streamInfo.getSampleRate()) {
@@ -971,6 +1009,7 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
 
     private void readSubframe(int channel, int bps) throws IOException, FrameDecodeException {
         int x;
+        boolean wide = bps > 32;
 
         x = bitStream.readRawUInt(8); //MAGIC NUMBER
 
@@ -1014,7 +1053,12 @@ logger.log(Level.DEBUG, e.getMessage() + " at sample " + samplesDecoded + " of "
         } else {
             frame.subframes[channel] = new ChannelLPC(bitStream, frame.header, channelData[channel], bps, wastedBits, ((x >> 1) & 31) + 1);
         }
-        if (haveWastedBits) {
+        if (wide) {
+            // without its wasted bits it may have fit into 32
+            long[] output = channelData[channel].getWideOutput();
+            for (int i = 0; i < frame.header.blockSize; i++)
+                output[i] = (bps > 32 ? output[i] : channelData[channel].getOutput()[i]) << wastedBits;
+        } else if (haveWastedBits) {
             int i;
             x = frame.subframes[channel].getWastedBits();
             for (i = 0; i < frame.header.blockSize; i++)
