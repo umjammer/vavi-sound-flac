@@ -121,6 +121,15 @@ public class PCMDecoder {
                             buf.append((byte) ((val >> 16) & 0xff));
                         }
                 }
+            } else if (bps == 32) {
+                for (wideSample = 0; wideSample < wideSamples; wideSample++)
+                    for (channel = 0; channel < channels; channel++) {
+                        int val = channelData[channel].getOutput()[wideSample];
+                        buf.append((byte) (val & 0xff));
+                        buf.append((byte) ((val >> 8) & 0xff));
+                        buf.append((byte) ((val >> 16) & 0xff));
+                        buf.append((byte) ((val >> 24) & 0xff));
+                    }
             }
         }
 

@@ -240,4 +240,27 @@ public class FixedPredictor {
         default:
         }
     }
+
+    /**
+     * Restore a signal of more than 32 bits from the fixed predictor.
+     *
+     * @param residual The residual data
+     * @param dataLen  The length of residual data
+     * @param order    The predicate order
+     * @param data     The restored signal (output)
+     * @param startAt  The starting position in the data array
+     */
+    public static void restoreSignal(int[] residual, int dataLen, int order, long[] data, int startAt) {
+        for (int i = startAt; i < startAt + dataLen; i++) {
+            long prediction = switch (order) {
+                case 0 -> 0;
+                case 1 -> data[i - 1];
+                case 2 -> 2 * data[i - 1] - data[i - 2];
+                case 3 -> 3 * data[i - 1] - 3 * data[i - 2] + data[i - 3];
+                case 4 -> 4 * data[i - 1] - 6 * data[i - 2] + 4 * data[i - 3] - data[i - 4];
+                default -> throw new IllegalArgumentException("order: " + order);
+            };
+            data[i] = residual[i - startAt] + prediction;
+        }
+    }
 }

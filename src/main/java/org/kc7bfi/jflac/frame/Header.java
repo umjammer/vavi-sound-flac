@@ -229,8 +229,10 @@ public class Header {
         case 6:
             bitsPerSample = 24;
             break;
-        case 3:
         case 7:
+            bitsPerSample = 32;
+            break;
+        case 3:
             throw new BadHeaderException("Bad BPS (" + bpsType + ")");
         default:
             break;

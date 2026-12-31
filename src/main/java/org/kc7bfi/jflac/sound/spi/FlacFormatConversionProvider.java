@@ -70,7 +70,7 @@ public class FlacFormatConversionProvider extends FormatConversionProvider {
     private boolean isBitSizeOK(AudioFormat format, boolean notSpecifiedOK) {
         int bitSize = format.getSampleSizeInBits();
         return (notSpecifiedOK && (bitSize == AudioSystem.NOT_SPECIFIED))
-                || (bitSize == 8) || (bitSize == 16) || (bitSize == 24);
+                || (bitSize == 8) || (bitSize == 16) || (bitSize == 24) || (bitSize == 32);
     }
 
     private boolean isChannelsOK(AudioFormat format, boolean notSpecifiedOK) {

@@ -83,4 +83,27 @@ public class LPCPredictor {
             data[startAt + i] = residual[i] + (int) prediction;
         }
     }
+
+    /**
+     * Restore a signal of more than 32 bits from the LPC compression.
+     *
+     * @param residual       The residual signal
+     * @param dataLen        The length of the residual data
+     * @param qlpCoeff
+     * @param order          The predicate order
+     * @param lpQuantization
+     * @param data           The restored signal (output)
+     * @param startAt        The starting position in the data array
+     */
+    public static void restoreSignalWide(int[] residual, int dataLen, int[] qlpCoeff, int order, int lpQuantization, long[] data, int startAt) {
+        for (int i = 0; i < dataLen; i++) {
+            long sum = 0;
+            for (int j = 0; j < order; j++)
+                sum += qlpCoeff[j] * data[startAt + i - j - 1];
+            long prediction = lpQuantization >= 0
+                    ? sum >> lpQuantization
+                    : sum << -lpQuantization;
+            data[startAt + i] = residual[i] + prediction;
+        }
+    }
 }

@@ -34,6 +34,9 @@ public class ChannelData {
     /** The output signal. */
     private final int[] output;
 
+    /** The output signal of a subframe of more than 32 bits, null until there is one. */
+    private long[] wideOutput;
+
     /** the residual signal. */
     private final int[] residual;
 
@@ -56,6 +59,17 @@ public class ChannelData {
      */
     public int[] getOutput() {
         return output;
+    }
+
+    /**
+     * The side channel of a 32 bit stream has 33 bits, it is decoded into here instead of
+     * {@link #getOutput()}.
+     *
+     * @return Returns the output for subframes of more than 32 bits.
+     */
+    public long[] getWideOutput() {
+        if (wideOutput == null) wideOutput = new long[output.length];
+        return wideOutput;
     }
 
     /**

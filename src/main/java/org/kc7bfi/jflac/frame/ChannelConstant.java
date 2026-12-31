@@ -21,6 +21,7 @@
 package org.kc7bfi.jflac.frame;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 import org.kc7bfi.jflac.ChannelData;
 import org.kc7bfi.jflac.io.BitInputStream;
@@ -35,7 +36,7 @@ import org.kc7bfi.jflac.io.BitInputStream;
 public class ChannelConstant extends Channel {
 
     /** The constant signal value. */
-    private final int value;
+    private final long value;
 
     /**
      * The constructor.
@@ -50,10 +51,13 @@ public class ChannelConstant extends Channel {
     public ChannelConstant(BitInputStream is, Header header, ChannelData channelData, int bps, int wastedBits) throws IOException {
         super(header, wastedBits);
 
-        value = is.readRawInt(bps);
+        value = is.readRawLong(bps);
 
         // decode the subframe
-        for (int i = 0; i < header.blockSize; i++) channelData.getOutput()[i] = value;
+        if (bps > 32)
+            Arrays.fill(channelData.getWideOutput(), 0, header.blockSize, value);
+        else
+            Arrays.fill(channelData.getOutput(), 0, header.blockSize, (int) value);
     }
 
     /**

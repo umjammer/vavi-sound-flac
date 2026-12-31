@@ -51,7 +51,7 @@ public class ChannelLPC extends Channel {
     /** FIR filter coefficients. */
     private final int[] qlpCoeff = new int[MAX_LPC_ORDER];
     /** Warmup samples to prime the predictor, length == order. */
-    private final int[] warmup = new int[MAX_LPC_ORDER];
+    private final long[] warmup = new long[MAX_LPC_ORDER];
     /** The residual signal, length == (blocksize minus order) samples. */
     private final int[] residual;
 
@@ -80,7 +80,7 @@ public class ChannelLPC extends Channel {
         // read warm-up samples
         //logger.log(Level.DEBUG, "Order="+order);
         for (int u = 0; u < order; u++) {
-            warmup[u] = is.readRawInt(bps);
+            warmup[u] = is.readRawLong(bps);
         }
         //for (int i = 0; i < order; i++) logger.log(Level.DEBUG, "Warm "+i+" "+warmup[i]);
 
@@ -131,7 +131,12 @@ public class ChannelLPC extends Channel {
 //        }
 
         // decode the subframe
-        System.arraycopy(warmup, 0, channelData.getOutput(), 0, order);
+        if (bps > 32) {
+            System.arraycopy(warmup, 0, channelData.getWideOutput(), 0, order);
+            LPCPredictor.restoreSignalWide(channelData.getResidual(), header.blockSize - order, qlpCoeff, order, quantizationLevel, channelData.getWideOutput(), order);
+            return;
+        }
+        for (int u = 0; u < order; u++) channelData.getOutput()[u] = (int) warmup[u];
         if (bps + qlpCoeffPrecision + BitMath.ilog2(order) <= 32) {
             if (bps <= 16 && qlpCoeffPrecision <= 16)
                 LPCPredictor.restoreSignal(channelData.getResidual(), header.blockSize - order, qlpCoeff, order, quantizationLevel, channelData.getOutput(), order);
